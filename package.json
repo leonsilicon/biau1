@@ -1,0 +1,52 @@
+{
+	"name": "biau1",
+	"version": "0.0.0",
+	"description": "Taiwan Ministry of Education character frequency table (字頻總表, BIAU1) as JSON.",
+	"keywords": [
+		"chinese",
+		"taiwan",
+		"frequency",
+		"character-frequency",
+		"traditional-chinese",
+		"moe",
+		"教育部",
+		"字頻"
+	],
+	"homepage": "https://github.com/leonsilicon/biau1#readme",
+	"bugs": {
+		"url": "https://github.com/leonsilicon/biau1/issues"
+	},
+	"license": "MIT",
+	"author": "Leon <leon@leonsilicon.com>",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/leonsilicon/biau1.git"
+	},
+	"files": [
+		"index.js",
+		"index.d.ts",
+		"biau1.json"
+	],
+	"type": "module",
+	"main": "./index.js",
+	"types": "./index.d.ts",
+	"exports": {
+		".": {
+			"types": "./index.d.ts",
+			"default": "./index.js"
+		},
+		"./biau1.json": "./biau1.json",
+		"./package.json": "./package.json"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "bun scripts/parse.ts"
+	},
+	"devDependencies": {
+		"@types/node": "^25.6.2",
+		"typescript": "^6.0.3"
+	},
+	"packageManager": "bun@1.3.14"
+}
