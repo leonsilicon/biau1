@@ -7,13 +7,13 @@ Source: the official `BIAU1.TXT` published by the ROC Ministry of Education — 
 ## Install
 
 ```bash
-npm install biau1
+npm install @leonsilicon/biau1
 ```
 
 ## Usage
 
 ```js
-import biau1 from "biau1";
+import biau1 from "@leonsilicon/biau1";
 
 biau1.metadata;
 // { source: "BIAU1.TXT", title: "字頻總表", totalCharacters: 5731, totalFrequency: 1982882 }
@@ -28,7 +28,7 @@ biau1.data[0];
 The raw JSON is also reachable directly:
 
 ```js
-import data from "biau1/biau1.json" with { type: "json" };
+import data from "@leonsilicon/biau1/biau1.json" with { type: "json" };
 ```
 
 ## Data shape
