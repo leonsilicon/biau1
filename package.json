@@ -1,5 +1,5 @@
 {
-	"name": "biau1",
+	"name": "@leonsilicon/biau1",
 	"version": "0.0.0",
 	"description": "Taiwan Ministry of Education character frequency table (字頻總表, BIAU1) as JSON.",
 	"keywords": [
