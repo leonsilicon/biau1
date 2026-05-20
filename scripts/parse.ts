@@ -5,9 +5,9 @@
  * formatting directives. Each data page is bracketed by ╔…╗/╚…╝ borders and
  * contains rows of: 字頻序號 │ 字 │ 部首 │ 筆畫 ║ 出現頻次 │ 累積頻次 │ 累積百分比.
  *
- * A handful of trailing rows use Big5 EUDC characters (0xFA-0xFE leading byte)
- * with no Unicode mapping; we preserve them as `{ eudc: "fbXX" }` so no data
- * is silently dropped.
+ * Character cells are decoded with the WHATWG Big5 index table
+ * (data/index-big5.txt), which covers the HKSCS extension range 0xFA–0xFE
+ * that Node's built-in TextDecoder maps to PUA codepoints.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -16,14 +16,13 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INPUT = resolve(HERE, "../data/BIAU1.TXT");
+const INDEX = resolve(HERE, "../data/index-big5.txt");
 const OUTPUT = resolve(HERE, "../biau1.json");
-
-type Char = string | { eudc: string };
 
 interface Entry {
 	rank: number;
-	character: Char;
-	radical: Char;
+	character: string;
+	radical: string;
 	strokes: number;
 	frequency: number;
 	cumulativeFrequency: number;
@@ -37,6 +36,53 @@ interface Entry {
 
 const HEAVY_BAR = [0xf9, 0xf8] as const;
 const LIGHT_BAR = [0xa2, 0x78] as const;
+
+function loadBig5Index(path: string): Map<number, number> {
+	// WHATWG index-big5.txt: each non-comment line is "<pointer> 0x<codepoint> ..."
+	// pointer = (lead - 0x81) * 157 + (trail - (trail < 0x7F ? 0x40 : 0x62)).
+	const map = new Map<number, number>();
+	const text = readFileSync(path, "utf8");
+	for (const line of text.split("\n")) {
+		const m = line.match(/^\s*(\d+)\s+0x([0-9A-Fa-f]+)/);
+		if (!m) continue;
+		map.set(Number(m[1]), parseInt(m[2]!, 16));
+	}
+	return map;
+}
+
+const BIG5_INDEX = loadBig5Index(INDEX);
+
+function decodeBig5(bytes: Uint8Array): string {
+	// Pair-wise Big5 decoder following the WHATWG algorithm. ASCII bytes pass
+	// through; double-byte sequences are looked up in BIG5_INDEX, which extends
+	// vanilla Big5 with HKSCS mappings for the 0xFA–0xFE lead range.
+	let out = "";
+	for (let i = 0; i < bytes.length; i++) {
+		const lead = bytes[i]!;
+		if (lead < 0x80) {
+			out += String.fromCharCode(lead);
+			continue;
+		}
+		const trail = bytes[i + 1];
+		if (trail === undefined) throw new Error(`dangling Big5 lead 0x${lead.toString(16)}`);
+		const offset = trail < 0x7f ? 0x40 : 0x62;
+		if (trail < 0x40 || trail === 0x7f || trail > 0xfe) {
+			throw new Error(
+				`invalid Big5 pair ${lead.toString(16)} ${trail.toString(16)}`,
+			);
+		}
+		const pointer = (lead - 0x81) * 157 + (trail - offset);
+		const cp = BIG5_INDEX.get(pointer);
+		if (cp === undefined) {
+			throw new Error(
+				`unmapped Big5 pair ${lead.toString(16)}${trail.toString(16).padStart(2, "0")} (pointer ${pointer})`,
+			);
+		}
+		out += String.fromCodePoint(cp);
+		i++;
+	}
+	return out;
+}
 
 function findBytes(
 	buf: Uint8Array,
@@ -53,32 +99,12 @@ function findBytes(
 	return -1;
 }
 
-function decodeBig5Cell(bytes: Uint8Array): Char {
-	// EUDC ranges (Big5 user-defined): lead byte 0xFA-0xFE, or the ToE-specific
-	// extension at 0xF9 paired with a non-formatting trail byte. The ~fb format
-	// markers never appear inside a cell, so any 0xF9 here is a real character.
-	for (let i = 0; i < bytes.length; i++) {
-		const b = bytes[i]!;
-		if (b >= 0xfa && b <= 0xfe) {
-			return { eudc: hex2(b) + hex2(bytes[i + 1] ?? 0) };
-		}
-	}
-	const decoded = new TextDecoder("big5", { fatal: false }).decode(bytes).trim();
-	// TextDecoder maps unknown bytes to U+FFFD; surface those as eudc fallbacks
-	// so callers can tell "real character" from "lost in decoding".
-	if (decoded.includes("�") || decoded === "") {
-		// Walk pair-wise to extract every double-byte that failed.
-		const out: string[] = [];
-		for (let i = 0; i + 1 < bytes.length; i += 2) {
-			out.push(hex2(bytes[i]!) + hex2(bytes[i + 1]!));
-		}
-		return { eudc: out.join("") };
-	}
-	return decoded;
-}
-
-function hex2(n: number): string {
-	return n.toString(16).padStart(2, "0");
+function trimSpaces(bytes: Uint8Array): Uint8Array {
+	let s = 0;
+	let e = bytes.length;
+	while (s < e && bytes[s] === 0x20) s++;
+	while (e > s && bytes[e - 1] === 0x20) e--;
+	return bytes.slice(s, e);
 }
 
 function splitRow(buf: Uint8Array, start: number, end: number): Uint8Array[] {
@@ -109,25 +135,17 @@ function splitRow(buf: Uint8Array, start: number, end: number): Uint8Array[] {
 }
 
 function asciiTrim(bytes: Uint8Array): string {
-	let s = 0;
-	let e = bytes.length;
-	while (s < e && bytes[s] === 0x20) s++;
-	while (e > s && bytes[e - 1] === 0x20) e--;
-	return new TextDecoder("ascii").decode(bytes.slice(s, e));
+	return new TextDecoder("ascii").decode(trimSpaces(bytes));
 }
 
 function parse(buf: Uint8Array): Entry[] {
 	const entries: Entry[] = [];
 	let i = 0;
 	while (i < buf.length) {
-		// Find the opening ║ on this line; bail at EOF.
 		const open = findBytes(buf, HEAVY_BAR, i, buf.length);
 		if (open === -1) break;
-		// Each row ends at the next CRLF.
 		let eol = open;
 		while (eol < buf.length && buf[eol] !== 0x0d && buf[eol] !== 0x0a) eol++;
-		// Within [open+2, eol), expect a closing ║. Anything else (header rows,
-		// border separators with ╟/╢, page footers) is skipped.
 		const close = findBytes(buf, HEAVY_BAR, open + HEAVY_BAR.length, eol);
 		if (close === -1) {
 			i = eol + 1;
@@ -135,9 +153,6 @@ function parse(buf: Uint8Array): Entry[] {
 		}
 
 		const cells = splitRow(buf, open + HEAVY_BAR.length, eol);
-		// A data row yields exactly 7 cells (rank, char, radical, strokes,
-		// frequency, cumFreq, cumPct). Header/border rows yield different counts
-		// or non-numeric content and are filtered out.
 		if (cells.length !== 7) {
 			i = eol + 1;
 			continue;
@@ -151,8 +166,8 @@ function parse(buf: Uint8Array): Entry[] {
 
 		entries.push({
 			rank: Number(rankStr),
-			character: decodeBig5Cell(cells[1]!),
-			radical: decodeBig5Cell(cells[2]!),
+			character: decodeBig5(trimSpaces(cells[1]!)),
+			radical: decodeBig5(trimSpaces(cells[2]!)),
 			strokes: Number(asciiTrim(cells[3]!)),
 			frequency: Number(asciiTrim(cells[4]!)),
 			cumulativeFrequency: Number(asciiTrim(cells[5]!)),
@@ -168,9 +183,6 @@ const buf = new Uint8Array(readFileSync(INPUT));
 const entries = parse(buf);
 
 const totalFrequency = entries.reduce((sum, e) => sum + e.frequency, 0);
-const eudcCount = entries.filter(
-	(e) => typeof e.character !== "string" || typeof e.radical !== "string",
-).length;
 
 const headers = [
 	"rank",
@@ -204,6 +216,5 @@ const json = {
 writeFileSync(OUTPUT, JSON.stringify(json) + "\n");
 
 console.log(
-	`Parsed ${entries.length} entries (total frequency ${totalFrequency}, ` +
-		`${eudcCount} rows with EUDC characters) → ${OUTPUT}`,
+	`Parsed ${entries.length} entries (total frequency ${totalFrequency}) → ${OUTPUT}`,
 );

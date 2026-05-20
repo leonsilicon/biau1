@@ -1,9 +1,7 @@
-export type Biau1Char = string | { eudc: string };
-
 export type Biau1Row = [
 	rank: number,
-	character: Biau1Char,
-	radical: Biau1Char,
+	character: string,
+	radical: string,
 	strokes: number,
 	frequency: number,
 	cumulativeFrequency: number,

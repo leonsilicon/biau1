@@ -35,19 +35,17 @@ import data from "@leonsilicon/biau1/biau1.json" with { type: "json" };
 
 Each row in `data` is an array matching `headers`:
 
-| index | field                 | type                       | notes                                           |
-| ----- | --------------------- | -------------------------- | ----------------------------------------------- |
-| 0     | `rank`                | `number`                   | 1-based frequency rank                          |
-| 1     | `character`           | `string \| { eudc: hex }`  | see EUDC note below                             |
-| 2     | `radical`             | `string \| { eudc: hex }`  | Kangxi radical (部首)                           |
-| 3     | `strokes`             | `number`                   | stroke count (筆畫)                             |
-| 4     | `frequency`           | `number`                   | occurrences in the sample                       |
-| 5     | `cumulativeFrequency` | `number`                   | running sum of `frequency`                      |
-| 6     | `cumulativePercent`   | `number`                   | running cumulative coverage, as a percent (0–100) |
+| index | field                 | type     | notes                                             |
+| ----- | --------------------- | -------- | ------------------------------------------------- |
+| 0     | `rank`                | `number` | 1-based frequency rank                            |
+| 1     | `character`           | `string` |                                                   |
+| 2     | `radical`             | `string` | Kangxi radical (部首)                             |
+| 3     | `strokes`             | `number` | stroke count (筆畫)                               |
+| 4     | `frequency`           | `number` | occurrences in the sample                         |
+| 5     | `cumulativeFrequency` | `number` | running sum of `frequency`                        |
+| 6     | `cumulativePercent`   | `number` | running cumulative coverage, as a percent (0–100) |
 
-### EUDC characters
-
-A handful of rare characters in the source file use Big5 user-defined ranges (lead byte `0xFA`–`0xFE`) that have no Unicode mapping. Those cells are preserved as `{ eudc: "<hex>" }` (the original Big5 byte pair, lowercase hex) so no data is silently dropped. 293 of the 5,731 rows contain at least one such cell.
+Characters in the Big5 HKSCS extension range (`0xFA`–`0xFE`) are decoded via the WHATWG Big5 index table (`data/index-big5.txt`); some of them are CJK Extension B+ codepoints above U+FFFF (e.g. 𨯨, 𡭄).
 
 ## Regenerating the JSON
 
@@ -55,7 +53,7 @@ A handful of rare characters in the source file use Big5 user-defined ranges (le
 bun scripts/parse.ts
 ```
 
-Reads `data/BIAU1.TXT` and writes `biau1.json` at the repo root.
+Reads `data/BIAU1.TXT` (using `data/index-big5.txt` for Big5 decoding) and writes `biau1.json` at the repo root.
 
 ## License
 
